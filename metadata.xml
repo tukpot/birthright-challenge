@@ -2,12 +2,13 @@
 <metadata>
     <name>Birthright Challenge</name>
     <directory>birthright-challenge</directory>
+    <id>3864187752</id>
     <description>The first floor's [b]Super Secret Room[/b] always has an angel statue. Blow it up and beat the angel to get [b]Birthright[/b].
 
 [h1]How it works[/h1]
 [list]
-[*]Find the Super Secret Room on the first floor: it looks like an I AM ERROR room, with an angel statue, a bomb to blow it up and an error keeper in each corner
-[*]Blow up the statue to fight Fallen Gabriel as a random champion, the version from the Mega Satan fight
+[*]Find the Super Secret Room on the first floor. It will contain an angel statue.
+[*]Blow up the statue to fight Fallen Gabriel with a random champion modifier.
 [*]The angel drops Birthright instead of a key piece
 [*]This replaces the room's usual contents, only on the first floor
 [*]Birthright must be unlocked
@@ -17,7 +18,7 @@
 Made for Repentance+ (v1.9.7.22). REPENTOGON is not required.
 
 Source code: https://github.com/tukpot/birthright-challenge</description>
-    <version>1.0</version>
+    <version>1.1</version>
     <visibility>Public</visibility>
     <tag id="Items"/>
     <tag id="Tweaks"/>
