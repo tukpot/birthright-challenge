@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <metadata>
-    <name>Super Secret Birthright</name>
-    <directory>super-secret-birthright</directory>
+    <name>Birthright Challenge</name>
+    <directory>birthright-challenge</directory>
+    <id>0</id>
     <description>The first floor's [b]Super Secret Room[/b] always has an angel statue. Blow it up and beat the angel to get [b]Birthright[/b].
 
 [h1]How it works[/h1]
@@ -16,7 +17,7 @@
 [h1]Compatibility[/h1]
 Made for Repentance+ (v1.9.7.22). REPENTOGON is not required.
 
-Source code: https://github.com/tukpot/super-secret-birthright</description>
+Source code: https://github.com/tukpot/birthright-challenge</description>
     <version>1.0</version>
     <visibility>Public</visibility>
     <tag id="Items"/>

@@ -1,4 +1,4 @@
-local mod = RegisterMod("Super Secret Birthright", 1)
+local mod = RegisterMod("Birthright Challenge", 1)
 
 local BIRTHRIGHT = CollectibleType.COLLECTIBLE_BIRTHRIGHT
 local ANGEL_STATUE = 1 -- variant of GRID_STATUE (0 is the devil statue)
@@ -247,7 +247,7 @@ mod:AddCallback(ModCallbacks.MC_POST_NPC_INIT, function(_, npc)
         rng:SetSeed(seed, RNG_SHIFT_INDEX)
         local color = CHAMPION_COLORS[rng:RandomInt(#CHAMPION_COLORS) + 1]
         npc:MakeChampion(seed, color, true)
-        Isaac.DebugString("[Super Secret Birthright] Champion color: " .. npc:GetChampionColorIdx()
+        Isaac.DebugString("[Birthright Challenge] Champion color: " .. npc:GetChampionColorIdx()
             .. ", max HP: " .. npc.MaxHitPoints)
     end
 end, EntityType.ENTITY_GABRIEL)

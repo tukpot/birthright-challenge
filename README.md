@@ -1,4 +1,4 @@
-# Super Secret Birthright
+# Birthright Challenge
 
 A mod for **The Binding of Isaac: Repentance+** that hides Birthright in the first floor's Super Secret Room:
 
@@ -10,10 +10,10 @@ This replaces the room's usual contents, only on the first floor. The mod does n
 
 ## Installation
 
-Download or clone this repository into the game's `mods` folder, so that `main.lua` ends up in `mods/super-secret-birthright/`:
+Download or clone this repository into the game's `mods` folder, so that `main.lua` ends up in `mods/birthright-challenge/`:
 
 ```
-git clone https://github.com/tukpot/super-secret-birthright.git
+git clone https://github.com/tukpot/birthright-challenge.git
 ```
 
 Then restart the game and check that the mod is enabled in the Mods menu.
