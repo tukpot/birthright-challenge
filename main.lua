@@ -1,7 +1,9 @@
 local mod = RegisterMod("Birthright Challenge", 1)
 
 local BIRTHRIGHT = CollectibleType.COLLECTIBLE_BIRTHRIGHT
-local ANGEL_STATUE = 1 -- variant of GRID_STATUE (0 is the devil statue)
+-- The room in content/rooms. Its weight is 0, so the game never picks it by itself.
+local ROOM_VARIANT = 38641
+local ROOM_NAME = "Birthright Challenge"
 local FALLEN = 1 -- variant of Gabriel, the one from the Mega Satan fight
 -- Gabriel has no champion version of his own, so he gets a random one of the
 -- regular enemies' colors. These are left out because they change how he dies,
@@ -18,205 +20,92 @@ for color = ChampionColor.RED, ChampionColor.RAINBOW do
     end
 end
 local RNG_SHIFT_INDEX = 35
-local ERROR_KEEPER = 2 -- variant of the shopkeeper, the one from I AM ERROR rooms
--- Same tile as in Angel Rooms, not counting the walls.
-local STATUE_COLUMN, STATUE_ROW = 7, 3
 -- Time for the angel to drop its key piece, before giving Birthright directly.
 local REWARD_DELAY = 15
 
-local gameStarted = false
-local justContinued = false
--- The room that was already set up, and the keepers destroyed in it.
-local roomSeed
-local destroyedKeepers = {}
-
-local statuePending = false
+local restoreMazeCurse = false
 local rewardGiven = false
 local reward -- { position, delay } once the angel is dead
 
-local function save()
-    local tiles = {}
-    for index in pairs(destroyedKeepers) do
-        tiles[#tiles + 1] = tostring(index)
-    end
-    mod:SaveData((roomSeed or "") .. ";" .. table.concat(tiles, ","))
+local function log(message)
+    Isaac.DebugString("[Birthright Challenge] " .. message)
 end
 
-local function load()
-    roomSeed, destroyedKeepers = nil, {}
-    if not mod:HasData() then
-        return
-    end
-    local seed, tiles = mod:LoadData():match("^(%d+);([%d,]*)$")
-    if seed then
-        roomSeed = math.tointeger(tonumber(seed))
-        for index in tiles:gmatch("%d+") do
-            destroyedKeepers[math.tointeger(tonumber(index))] = true
-        end
-    end
+-- Other mods could use the same variant, so the name is checked too.
+local function isChallengeRoom(data)
+    return data ~= nil and data.Type == RoomType.ROOM_SUPERSECRET and data.Name == ROOM_NAME
 end
 
-local function isAngelRoom()
-    local level = Game():GetLevel()
-    return Game():GetRoom():GetType() == RoomType.ROOM_SUPERSECRET
-        and level:GetStage() == LevelStage.STAGE1_1
+local function isInChallengeRoom()
+    return isChallengeRoom(Game():GetLevel():GetCurrentRoomDesc().Data)
+end
+
+local function isFirstFloor(level)
+    return level:GetStage() == LevelStage.STAGE1_1
         -- Downpour and Dross I share the stage number, but are the second floor.
         and level:GetStageType() < StageType.STAGETYPE_REPENTANCE
         and not level:IsAscent()
-        and Isaac.GetItemConfig():GetCollectible(BIRTHRIGHT):IsAvailable()
 end
 
-local function isAngel(entityType)
-    return entityType == EntityType.ENTITY_URIEL or entityType == EntityType.ENTITY_GABRIEL
-end
-
-local function getStatueIndex(room)
-    return STATUE_ROW * room:GetGridWidth() + STATUE_COLUMN
-end
-
-local function hasAngelStatue(room)
-    local grid = room:GetGridEntity(getStatueIndex(room))
-    return grid ~= nil and grid:GetType() == GridEntityType.GRID_STATUE and grid:GetVariant() == ANGEL_STATUE
-end
-
-local function getCorners(room)
-    local width, height = room:GetGridWidth(), room:GetGridHeight()
-    local top, bottom = width, (height - 2) * width
-    return { top + 1, top + width - 2, bottom + 1, bottom + width - 2 }
-end
-
--- The official API can only change the backdrop through the Delirious effect.
--- With 0 frames it skips the animation, but still plays its sound. The game
--- doesn't save the change, so it has to be repeated on every visit.
-local function setErrorBackdrop()
-    Game():ShowHallucination(0, BackdropType.ERROR_ROOM)
-    SFXManager():Stop(SoundEffect.SOUND_DEATH_CARD)
-end
-
-local KEPT_ENTITIES = {
-    [EntityType.ENTITY_PLAYER] = true,
-    [EntityType.ENTITY_TEAR] = true,
-    [EntityType.ENTITY_FAMILIAR] = true,
-    [EntityType.ENTITY_KNIFE] = true,
-    [EntityType.ENTITY_LASER] = true,
-    [EntityType.ENTITY_EFFECT] = true,
-}
-
--- Removes everything the original layout had, except walls and doors.
-local function emptyRoom(room)
-    for index = 0, room:GetGridSize() - 1 do
-        local grid = room:GetGridEntity(index)
-        if grid then
-            local gridType = grid:GetType()
-            local isStatue = index == getStatueIndex(room) and hasAngelStatue(room)
-            if gridType ~= GridEntityType.GRID_WALL and gridType ~= GridEntityType.GRID_DOOR and not isStatue then
-                room:RemoveGridEntity(index, 0, false)
-                room:SetGridPath(index, 0)
+-- Returns nil if there is nothing to replace.
+local function findSuperSecretRoom(level)
+    local rooms = level:GetRooms()
+    local found
+    for i = 0, rooms.Size - 1 do
+        local room = rooms:Get(i)
+        if room.Data and room.Data.Type == RoomType.ROOM_SUPERSECRET then
+            if isChallengeRoom(room.Data) then
+                return nil
+            end
+            if not found and room.VisitedCount == 0 then
+                found = level:GetRoomByIdx(room.SafeGridIndex) -- the ones in GetRooms are read-only
             end
         end
     end
-
-    for _, entity in ipairs(Isaac.GetRoomEntities()) do
-        if not KEPT_ENTITIES[entity.Type] and not entity:HasEntityFlags(EntityFlag.FLAG_FRIENDLY) then
-            entity:Remove()
-        end
-    end
-
-    -- Some layouts have enemies. Without them, the room would count as beaten
-    -- and give a reward.
-    if not room:IsClear() then
-        room:SetClear(true)
-        for slot = 0, DoorSlot.NUM_DOOR_SLOTS - 1 do
-            local door = room:GetDoor(slot)
-            if door and door.State == DoorState.STATE_CLOSED then
-                door:Open()
-            end
-        end
-    end
+    return found
 end
 
-local function spawnKeepers(room)
-    local occupied = {}
-    for _, keeper in ipairs(Isaac.FindByType(EntityType.ENTITY_SHOPKEEPER, ERROR_KEEPER)) do
-        if keeper:Exists() then
-            occupied[room:GetGridIndex(keeper.Position)] = true
-        end
+-- Swaps the layout in the floor's map, before the room is ever visited. From
+-- then on it is a normal room, which the game loads and saves by itself.
+mod:AddCallback(ModCallbacks.MC_POST_NEW_LEVEL, function()
+    local level = Game():GetLevel()
+    if not isFirstFloor(level) or not Isaac.GetItemConfig():GetCollectible(BIRTHRIGHT):IsAvailable() then
+        return
     end
-    for _, index in ipairs(getCorners(room)) do
-        if not destroyedKeepers[index] and not occupied[index] then
-            local keeper = Isaac.Spawn(EntityType.ENTITY_SHOPKEEPER, ERROR_KEEPER, 0,
-                room:GetGridPosition(index), Vector.Zero, nil)
-            keeper:ClearEntityFlags(EntityFlag.FLAG_APPEAR)
-        end
-    end
-end
-
-local function trySpawnStatue(room)
-    if not hasAngelStatue(room) then
-        room:SpawnGridEntity(getStatueIndex(room), GridEntityType.GRID_STATUE, ANGEL_STATUE,
-            math.max(room:GetSpawnSeed(), 1), 0)
-    end
-    statuePending = not hasAngelStatue(room)
-end
-
--- So that the statue can be blown up even without any bombs.
-local function spawnBomb(room)
-    local below = getStatueIndex(room) + room:GetGridWidth()
-    Isaac.Spawn(EntityType.ENTITY_PICKUP, PickupVariant.PICKUP_BOMB, BombSubType.BOMB_NORMAL,
-        room:GetGridPosition(below), Vector.Zero, nil)
-end
-
-local function setUpRoom()
-    statuePending, reward = false, nil
-    local continued = justContinued
-    justContinued = false
-    if not isAngelRoom() then
+    local superSecretRoom = findSuperSecretRoom(level)
+    if not superSecretRoom then
         return
     end
 
-    local room = Game():GetRoom()
-    local seed = room:GetSpawnSeed()
-    -- Glowing Hourglass can undo the first visit, so the seed alone isn't enough.
-    if seed ~= roomSeed or (room:IsFirstVisit() and not continued) then
-        roomSeed, destroyedKeepers = seed, {}
-        emptyRoom(room)
-        trySpawnStatue(room)
-        spawnBomb(room)
-        save()
+    -- The official API can only get a room's layout with the goto command. It
+    -- loads the layout right away, but the trip itself takes a moment to start,
+    -- so it can be replaced with one to the current room.
+    local currentIndex = level:GetCurrentRoomIndex()
+    Isaac.ExecuteCommand("goto s.supersecret." .. ROOM_VARIANT)
+    local data = level:GetRoomByIdx(GridRooms.ROOM_DEBUG_IDX).Data
+    if isChallengeRoom(data) then
+        superSecretRoom.Data = data
+        log("Room placed at index " .. superSecretRoom.SafeGridIndex)
+    else
+        log("Room not found, content/rooms was not loaded")
     end
-    -- On later visits, only brings back the keepers the game didn't keep.
-    spawnKeepers(room)
-    setErrorBackdrop()
-end
+
+    -- Curse of the Maze could send the player to a different room.
+    if level:GetCurses() & LevelCurse.CURSE_OF_MAZE ~= 0 then
+        level:RemoveCurses(LevelCurse.CURSE_OF_MAZE)
+        restoreMazeCurse = true
+    end
+    level.LeaveDoor = DoorSlot.NO_DOOR_SLOT -- otherwise it can lead to the wrong room
+    Game():StartRoomTransition(currentIndex, Direction.NO_DIRECTION, RoomTransitionAnim.FADE)
+end)
 
 mod:AddCallback(ModCallbacks.MC_POST_NEW_ROOM, function()
-    -- The first room loads before MC_POST_GAME_STARTED, when there is no data yet.
-    if gameStarted then
-        setUpRoom()
+    reward = nil
+    if restoreMazeCurse then
+        restoreMazeCurse = false
+        Game():GetLevel():AddCurse(LevelCurse.CURSE_OF_MAZE, false)
     end
 end)
-
-mod:AddCallback(ModCallbacks.MC_POST_GAME_STARTED, function(_, isContinued)
-    if isContinued then
-        load()
-    else
-        roomSeed, destroyedKeepers = nil, {}
-        save()
-    end
-    gameStarted, justContinued = true, isContinued
-    setUpRoom()
-end)
-
-mod:AddCallback(ModCallbacks.MC_PRE_GAME_EXIT, function()
-    gameStarted = false
-end)
-
-mod:AddCallback(ModCallbacks.MC_POST_ENTITY_KILL, function(_, entity)
-    if entity.Variant == ERROR_KEEPER and isAngelRoom() then
-        destroyedKeepers[Game():GetRoom():GetGridIndex(entity.Position)] = true
-        save()
-    end
-end, EntityType.ENTITY_SHOPKEEPER)
 
 local function markRewardGiven()
     rewardGiven = true
@@ -224,8 +113,8 @@ local function markRewardGiven()
 end
 
 mod:AddCallback(ModCallbacks.MC_PRE_ENTITY_SPAWN, function(_, entityType, variant, subType, _, _, _, seed)
-    if isAngel(entityType) then
-        if variant <= FALLEN and isAngelRoom() then
+    if entityType == EntityType.ENTITY_URIEL or entityType == EntityType.ENTITY_GABRIEL then
+        if variant <= FALLEN and isInChallengeRoom() then
             rewardGiven = false
             return { EntityType.ENTITY_GABRIEL, FALLEN, subType, seed }
         end
@@ -233,7 +122,7 @@ mod:AddCallback(ModCallbacks.MC_PRE_ENTITY_SPAWN, function(_, entityType, varian
         and variant == PickupVariant.PICKUP_COLLECTIBLE
         and (subType == CollectibleType.COLLECTIBLE_KEY_PIECE_1 or subType == CollectibleType.COLLECTIBLE_KEY_PIECE_2)
         and not rewardGiven
-        and isAngelRoom()
+        and isInChallengeRoom()
     then
         markRewardGiven()
         return { entityType, variant, BIRTHRIGHT, seed }
@@ -241,47 +130,36 @@ mod:AddCallback(ModCallbacks.MC_PRE_ENTITY_SPAWN, function(_, entityType, varian
 end)
 
 mod:AddCallback(ModCallbacks.MC_POST_NPC_INIT, function(_, npc)
-    if npc.Variant == FALLEN and not npc:IsChampion() and isAngelRoom() then
+    if npc.Variant == FALLEN and not npc:IsChampion() and isInChallengeRoom() then
         local seed = math.max(npc.InitSeed, 1) -- a seed of 0 crashes the game
         local rng = RNG()
         rng:SetSeed(seed, RNG_SHIFT_INDEX)
-        local color = CHAMPION_COLORS[rng:RandomInt(#CHAMPION_COLORS) + 1]
-        npc:MakeChampion(seed, color, true)
-        Isaac.DebugString("[Birthright Challenge] Champion color: " .. npc:GetChampionColorIdx()
-            .. ", max HP: " .. npc.MaxHitPoints)
+        npc:MakeChampion(seed, CHAMPION_COLORS[rng:RandomInt(#CHAMPION_COLORS) + 1], true)
+        log("Champion color: " .. npc:GetChampionColorIdx() .. ", max HP: " .. npc.MaxHitPoints)
     end
 end, EntityType.ENTITY_GABRIEL)
 
 mod:AddCallback(ModCallbacks.MC_POST_NPC_DEATH, function(_, npc)
-    if isAngel(npc.Type)
-        and npc.Variant == FALLEN
-        and not npc:HasEntityFlags(EntityFlag.FLAG_FRIENDLY)
-        and isAngelRoom()
-    then
+    if npc.Variant == FALLEN and not npc:HasEntityFlags(EntityFlag.FLAG_FRIENDLY) and isInChallengeRoom() then
         reward = { position = npc.Position, delay = REWARD_DELAY }
     end
-end)
+end, EntityType.ENTITY_GABRIEL)
 
 mod:AddCallback(ModCallbacks.MC_POST_UPDATE, function()
-    local room = Game():GetRoom()
-    if statuePending then
-        -- A tile can't be reused in the same frame its rock was removed.
-        trySpawnStatue(room)
-    end
     if not reward then
         return
     end
-
     reward.delay = reward.delay - 1
-    if reward.delay <= 0 then
-        -- No key piece was dropped: fallen angels may not have one, and neither
-        -- do angels if the player already has both.
-        if not rewardGiven then
-            markRewardGiven()
-            local position = room:FindFreePickupSpawnPosition(reward.position, 0, true)
-            Isaac.Spawn(EntityType.ENTITY_PICKUP, PickupVariant.PICKUP_COLLECTIBLE, BIRTHRIGHT,
-                position, Vector.Zero, nil)
-        end
-        reward = nil
+    if reward.delay > 0 then
+        return
     end
+    -- No key piece was dropped: fallen angels may not have one, and neither do
+    -- angels if the player already has both.
+    if not rewardGiven then
+        markRewardGiven()
+        local position = Game():GetRoom():FindFreePickupSpawnPosition(reward.position, 0, true)
+        Isaac.Spawn(EntityType.ENTITY_PICKUP, PickupVariant.PICKUP_COLLECTIBLE, BIRTHRIGHT,
+            position, Vector.Zero, nil)
+    end
+    reward = nil
 end)
