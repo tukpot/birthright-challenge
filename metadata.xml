@@ -8,7 +8,7 @@
 [h1]How it works[/h1]
 [list]
 [*]Find the Super Secret Room on the first floor. It will contain an angel statue.
-[*]Blow up the statue to fight Fallen Gabriel with a random champion modifier.
+[*]Blow up the statue to fight Fallen Gabriel as a tiny champion: smaller and faster, but with less health.
 [*]The angel drops Birthright instead of a key piece
 [*]This replaces the room's usual contents, only on the first floor
 [*]Birthright must be unlocked
@@ -18,7 +18,7 @@
 Made for Repentance+ (v1.9.7.22). REPENTOGON is not required.
 
 Source code: https://github.com/tukpot/birthright-challenge</description>
-    <version>1.2</version>
+    <version>1.3</version>
     <visibility>Public</visibility>
     <tag id="Items"/>
     <tag id="Tweaks"/>

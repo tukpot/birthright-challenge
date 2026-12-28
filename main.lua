@@ -5,21 +5,10 @@ local BIRTHRIGHT = CollectibleType.COLLECTIBLE_BIRTHRIGHT
 local ROOM_VARIANT = 38641
 local ROOM_NAME = "Birthright Challenge"
 local FALLEN = 1 -- variant of Gabriel, the one from the Mega Satan fight
--- Gabriel has no champion version of his own, so he gets a random one of the
--- regular enemies' colors. These are left out because they change how he dies,
--- and the reward depends on that.
-local EXCLUDED_CHAMPIONS = {
-    [ChampionColor.WHITE] = true, -- can't be hurt until every other enemy is dead
-    [ChampionColor.DARK_RED] = true, -- comes back to life
-    [ChampionColor.PULSE_GREEN] = true, -- splits in two
-}
-local CHAMPION_COLORS = {}
-for color = ChampionColor.RED, ChampionColor.RAINBOW do
-    if not EXCLUDED_CHAMPIONS[color] then
-        CHAMPION_COLORS[#CHAMPION_COLORS + 1] = color
-    end
-end
-local RNG_SHIFT_INDEX = 35
+-- Gabriel has no champion version of his own, so he gets a regular enemy's:
+-- smaller and faster, with a third less health. Avoid WHITE, DARK_RED and
+-- PULSE_GREEN: they change how he dies, and the reward depends on that.
+local CHAMPION_COLOR = ChampionColor.TINY
 -- Time for the angel to drop its key piece, before giving Birthright directly.
 local REWARD_DELAY = 15
 
@@ -131,11 +120,18 @@ end)
 
 mod:AddCallback(ModCallbacks.MC_POST_NPC_INIT, function(_, npc)
     if npc.Variant == FALLEN and not npc:IsChampion() and isInChallengeRoom() then
-        local seed = math.max(npc.InitSeed, 1) -- a seed of 0 crashes the game
-        local rng = RNG()
-        rng:SetSeed(seed, RNG_SHIFT_INDEX)
-        npc:MakeChampion(seed, CHAMPION_COLORS[rng:RandomInt(#CHAMPION_COLORS) + 1], true)
+        npc:MakeChampion(math.max(npc.InitSeed, 1), CHAMPION_COLOR, true)
         log("Champion color: " .. npc:GetChampionColorIdx() .. ", max HP: " .. npc.MaxHitPoints)
+    end
+end, EntityType.ENTITY_GABRIEL)
+
+-- Becoming a champion lowers his max health but not his current health, so the
+-- health bar wouldn't move until the excess was gone. Fixed here and not on
+-- init, because the game could still set his health after that.
+mod:AddCallback(ModCallbacks.MC_NPC_UPDATE, function(_, npc)
+    if npc.Variant == FALLEN and npc.HitPoints > npc.MaxHitPoints and isInChallengeRoom() then
+        log("Health lowered from " .. npc.HitPoints .. " to " .. npc.MaxHitPoints)
+        npc.HitPoints = npc.MaxHitPoints
     end
 end, EntityType.ENTITY_GABRIEL)
 
